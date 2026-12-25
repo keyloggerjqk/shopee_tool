@@ -803,13 +803,25 @@ def run_flow(
                     output["get_status"] = status_res
                     if verified:
                         _notify("Bước 5: Đang xác nhận IVS token...")
-                        token_res = step_token_verify(
-                            driver, u_token, r_token, v_token, device_fingerprint=browser_fp
-                        )
+                        token_res = None
+                        ivs_signature = None
+                        for attempt in range(3):
+                            token_res = step_token_verify(
+                                driver, u_token, r_token, v_token, device_fingerprint=browser_fp
+                            )
+                            ivs_signature = _extract_field(
+                                token_res, "ivs_signature", "signature", "verify_token", "token"
+                            )
+                            err_code = (
+                                token_res.get("data", {}).get("error")
+                                if isinstance(token_res, dict) and isinstance(token_res.get("data"), dict)
+                                else None
+                            )
+                            if ivs_signature or err_code != 90309999 or attempt == 2:
+                                break
+                            _notify(f"Bước 5: Gặp 90309999, thử lại lần {attempt + 1}/2...")
+                            time.sleep(2)
                         output["token_verify"] = token_res
-                        ivs_signature = _extract_field(
-                            token_res, "ivs_signature", "signature", "verify_token", "token"
-                        )
                         if ivs_signature:
                             _notify("Bước 6: Đang hoàn tất login_ivs...")
                             login_ivs_res = step_login_ivs(
