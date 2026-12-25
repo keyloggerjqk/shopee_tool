@@ -1698,6 +1698,9 @@ def _build_chrome_options(profile_dir, chrome_major):
     options.add_argument('--window-size=1920,1080')
     options.add_argument('--start-maximized')
     options.add_argument('--disable-gpu')
+    if os.name != 'nt':
+        options.add_argument('--no-sandbox')
+        options.add_argument('--disable-dev-shm-usage')
     ua_major = chrome_major or 131
     options.add_argument(
         f'--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
@@ -1721,6 +1724,21 @@ def _clear_uc_cache():
             print(f"🧹 Đã xóa cache chromedriver cũ: {cdir}")
 
 
+def _prepare_worker_driver_exe(profile_dir, chrome_major):
+    """Trên Linux, mỗi worker dùng bản sao chromedriver riêng để tránh ghi đè binary đang chạy (gây segfault)."""
+    if os.name == 'nt':
+        return None
+    cache_exe = os.path.join(os.path.expanduser('~'), '.local', 'share', 'undetected_chromedriver', 'undetected_chromedriver')
+    if not os.path.isfile(cache_exe):
+        patcher = uc.Patcher(version_main=chrome_major) if chrome_major else uc.Patcher()
+        patcher.auto()
+        cache_exe = patcher.executable_path
+    worker_exe = os.path.join(profile_dir, 'chromedriver')
+    shutil.copy2(cache_exe, worker_exe)
+    os.chmod(worker_exe, 0o755)
+    return worker_exe
+
+
 def _create_chrome_driver(worker_id, profile_dir):
     """Tạo một instance uc.Chrome mới với profile riêng biệt, tự thích ứng khi Chrome update."""
     chrome_exe, chrome_major = _detect_chrome()
@@ -1731,6 +1749,9 @@ def _create_chrome_driver(worker_id, profile_dir):
             uc_kwargs['browser_executable_path'] = chrome_exe
         if use_version_main and chrome_major:
             uc_kwargs['version_main'] = chrome_major
+        worker_driver = _prepare_worker_driver_exe(profile_dir, chrome_major if use_version_main else None)
+        if worker_driver:
+            uc_kwargs['driver_executable_path'] = worker_driver
         return uc.Chrome(**uc_kwargs)
 
     with uc_spawn_lock:
